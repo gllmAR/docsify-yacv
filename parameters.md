@@ -120,3 +120,39 @@ for index in range(tiles):
 
 show(Compound(children=parts))
 ```
+
+## Projector/lens select
+
+An enum parameter becomes a real PUI `<select>` instead of a slider.
+
+```build123d height=380 title="Projector lens / throw"
+PARAMETERS = {
+  "schema": "b3d-params/1",
+  "parameters": [
+    {"id": "lens", "label": "Projector lens", "type": "enum",
+     "choices": ["0.65:1 wide", "1.09:1 standard", "1.77:1 long"],
+     "default": "0.65:1 wide"},
+    {"id": "width", "label": "Image width", "type": "number",
+     "minimum": 2.0, "maximum": 8.0, "step": 0.1,
+     "default": 6.706, "unit": "m"}
+  ]
+}
+
+from build123d import *
+
+values = globals().get("B3D_PARAMS", {})
+lens = str(values.get("lens", "0.65:1 wide"))
+width = float(values.get("width", 6.706))
+height = width * 9 / 16
+throw = float(lens.split(":")[0]) * width
+
+screen = Box(width, 0.02, height)
+screen.color = (0.30, 0.55, 0.95, 1.0)
+projector = Pos(throw, 0, 2.0) * Box(0.35, 0.40, 0.13)
+projector.color = (0.10, 0.10, 0.11, 1.0)
+
+show(Compound(children=[screen, projector]))
+```
+
+The select updates `B3D_PARAMS["lens"]` and reruns the model; the viewer camera
+is preserved in worker mode.
