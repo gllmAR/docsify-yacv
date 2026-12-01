@@ -15,6 +15,7 @@ import { prefetchModelAssets, preloadViewerAssets } from './preload.js';
 import { createCodeEditor } from './editor.js';
 import { getWorkerRuntime } from './worker-runtime.js';
 import { getCachedResult, putCachedResult } from './result-cache.js';
+import { defaultValues, normalizeValues, parseParameters, withParameters } from './parameters.js';
 
 const PROCESSED = 'data-yacv-processed';
 
@@ -448,6 +449,13 @@ function createEmbed(spec, vm, options) {
     liveSlotHeld: false,
     liveTimer: null,
     pendingUnload: false,
+    parameterSpecs: [],
+    parameterValues: {},
+    parameterPanel: null,
+    parameterToggle: null,
+    parameterSignature: '',
+    parameterTimer: null,
+    parameterBusy: false,
   };
 
   // Models can also be provided through `models`, `preload` or `src` attrs.
@@ -456,6 +464,7 @@ function createEmbed(spec, vm, options) {
   ctx.hasCode = hasCode;
   ctx.live = true;
   stageContexts.set(stage, ctx);
+  if (spec.code && spec.code.trim()) setupParameters(ctx, spec.code);
 
   const openAttr = pick(attrs, 'open');
   if (chrome && options.openInNewTab && (openAttr === undefined || toBool(openAttr, true))) addOpenButton(ctx);
@@ -926,6 +935,168 @@ function removeFromQueue(ctx) {
 }
 
 /**
+ * Builds/hides the interactive parameter panel for a live snippet.
+ *
+ * @param {EmbedContext} ctx
+ * @param {string} source
+ */
+function setupParameters(ctx, source) {
+  const specs = parseParameters(source);
+  const signature = JSON.stringify(specs);
+  const changed = signature !== ctx.parameterSignature;
+  ctx.parameterSignature = signature;
+  ctx.parameterSpecs = specs;
+  if (changed) {
+    ctx.parameterValues = normalizeValues(specs, ctx.parameterValues);
+    ctx.parameterVisible = true;
+  } else {
+    ctx.parameterValues = normalizeValues(specs, ctx.parameterValues);
+  }
+
+  if (!specs.length) {
+    if (ctx.parameterPanel) ctx.parameterPanel.hidden = true;
+    if (ctx.parameterToggle) ctx.parameterToggle.hidden = true;
+    return;
+  }
+
+  if (!ctx.parameterPanel) {
+    const panel = el('div', 'yacv-params');
+    panel.setAttribute('data-yacv-params', '');
+    const head = el('div', 'yacv-params-head');
+    const title = el('span', 'yacv-params-title');
+    title.textContent = 'Parameters';
+    const actions = el('span', 'yacv-params-actions');
+    const reset = el('button', 'yacv-params-btn');
+    reset.type = 'button';
+    reset.textContent = 'Reset';
+    reset.title = 'Reset parameters to defaults';
+    reset.addEventListener('click', () => {
+      ctx.parameterValues = defaultValues(ctx.parameterSpecs);
+      renderParameters(ctx);
+      scheduleParameterRun(ctx);
+    });
+    const hide = el('button', 'yacv-params-btn');
+    hide.type = 'button';
+    hide.textContent = 'Hide';
+    hide.title = 'Hide parameter controls';
+    hide.addEventListener('click', () => setParameterVisible(ctx, false));
+    actions.append(reset, hide);
+    head.append(title, actions);
+    const body = el('div', 'yacv-params-body');
+    panel.append(head, body);
+    ctx.container.insertBefore(panel, ctx.stage);
+    ctx.parameterPanel = panel;
+
+    const toggle = el('button', 'yacv-btn');
+    toggle.type = 'button';
+    toggle.textContent = 'Params −';
+    toggle.title = 'Hide parameter controls';
+    toggle.addEventListener('click', () => setParameterVisible(ctx, ctx.parameterVisible === false));
+    ctx.actions.insertBefore(toggle, ctx.actions.firstChild);
+    ctx.parameterToggle = toggle;
+  }
+
+  if (changed) renderParameters(ctx);
+  ctx.parameterPanel.hidden = ctx.parameterVisible === false;
+  if (ctx.parameterToggle) {
+    ctx.parameterToggle.hidden = false;
+    ctx.parameterToggle.textContent = ctx.parameterVisible === false ? 'Params +' : 'Params −';
+    ctx.parameterToggle.title = ctx.parameterVisible === false
+      ? 'Show parameter controls'
+      : 'Hide parameter controls';
+  }
+}
+
+/**
+ * @param {EmbedContext} ctx
+ * @param {boolean} visible
+ */
+function setParameterVisible(ctx, visible) {
+  ctx.parameterVisible = !!visible;
+  if (ctx.parameterPanel) ctx.parameterPanel.hidden = !ctx.parameterVisible;
+  if (ctx.parameterToggle) {
+    ctx.parameterToggle.textContent = ctx.parameterVisible ? 'Params −' : 'Params +';
+    ctx.parameterToggle.title = ctx.parameterVisible
+      ? 'Hide parameter controls'
+      : 'Show parameter controls';
+  }
+}
+
+/**
+ * @param {EmbedContext} ctx
+ */
+function renderParameters(ctx) {
+  if (!ctx.parameterPanel) return;
+  const body = ctx.parameterPanel.querySelector('.yacv-params-body');
+  if (!body) return;
+  body.textContent = '';
+  for (const spec of ctx.parameterSpecs) {
+    const row = el('label', 'yacv-params-row');
+    const head = el('span', 'yacv-params-row-head');
+    const name = el('span', 'yacv-params-name');
+    name.textContent = spec.label || spec.name;
+    const value = el('span', 'yacv-params-value');
+    const show = next => {
+      value.textContent = Number(next).toFixed(spec.type === 'int' ? 0 : 2) +
+        (spec.unit ? ` ${spec.unit}` : '');
+    };
+    show(ctx.parameterValues[spec.name] ?? spec.default);
+    head.append(name, value);
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(spec.min);
+    input.max = String(spec.max);
+    input.step = String(spec.step);
+    input.value = String(ctx.parameterValues[spec.name] ?? spec.default);
+    input.addEventListener('input', () => {
+      const raw = Number(input.value);
+      const next = spec.type === 'int' ? Math.round(raw) : raw;
+      ctx.parameterValues[spec.name] = next;
+      show(next);
+      scheduleParameterRun(ctx);
+    });
+    row.append(head, input);
+    body.appendChild(row);
+  }
+}
+
+/**
+ * Re-runs the current source with the selected parameter values. The iframe is
+ * kept alive in worker mode, so the viewer camera and scene context persist.
+ *
+ * @param {EmbedContext} ctx
+ */
+function scheduleParameterRun(ctx) {
+  if (ctx.parameterTimer) clearTimeout(ctx.parameterTimer);
+  ctx.parameterTimer = setTimeout(() => {
+    ctx.parameterTimer = null;
+    void runParameterUpdate(ctx);
+  }, 260);
+}
+
+/**
+ * @param {EmbedContext} ctx
+ * @returns {Promise<void>}
+ */
+async function runParameterUpdate(ctx) {
+  if (ctx.parameterBusy) return;
+  ctx.parameterBusy = true;
+  try {
+    if (!ctx.workerMode) {
+      await ensureLoaded(ctx);
+      reload(ctx);
+      return;
+    }
+    await ensureLoaded(ctx);
+    if (ctx.workerPromise) await ctx.workerPromise;
+    ctx.workerModels = null;
+    await startWorkerRun(ctx, true);
+  } finally {
+    ctx.parameterBusy = false;
+  }
+}
+
+/**
  * @param {EmbedContext} ctx
  * @returns {Promise<string | null>}
  */
@@ -1001,6 +1172,7 @@ function load(ctx, slot = ctx.activeSlotId) {
       if (ctx.live !== false) {
         try {
           code = await ensureCode(ctx);
+          if (code && code.trim()) setupParameters(ctx, code);
         } catch (err) {
           // Still show preloaded static models when the Python source is unavailable.
           if (!hasStaticModels(ctx)) throw err;
@@ -1034,7 +1206,9 @@ function load(ctx, slot = ctx.activeSlotId) {
       if (!params) {
         throw new Error('Nothing to show: add build123d code or a .glb/.gltf model.');
       }
-      if (viewerHasCode) params.set('pg_code', await encodeCode(code));
+      if (viewerHasCode) {
+        params.set('pg_code', await encodeCode(withParameters(code, ctx.parameterValues)));
+      }
       if (slot !== ctx.activeSlotId) return ctx; // aborted while encoding
 
       const url = buildViewerUrl(ctx.viewer, params);
@@ -1358,6 +1532,7 @@ async function runEditedCodeOnce(ctx, code) {
   }
   if (ctx.autorunTimer) clearTimeout(ctx.autorunTimer);
   ctx.autorunTimer = null;
+  setupParameters(ctx, code);
   setEditedCode(ctx, code, 'run');
   ctx.live = true;
   ctx.lastRunCode = code;
@@ -2052,12 +2227,14 @@ async function applyWorkerModelsWhenReady(ctx, models) {
  * @param {EmbedContext} ctx
  * @returns {Promise<void> | null}
  */
-function startWorkerRun(ctx) {
-  if (!ctx.workerMode || ctx.workerPromise || ctx.workerModels) return ctx.workerPromise;
+function startWorkerRun(ctx, force = false) {
+  if (!ctx.workerMode || ctx.workerPromise || (ctx.workerModels && !force)) return ctx.workerPromise;
   ctx.workerPromise = (async () => {
     try {
-      const code = await ensureCode(ctx);
-      if (!code || !code.trim()) return;
+      const source = await ensureCode(ctx);
+      if (!source || !source.trim()) return;
+      setupParameters(ctx, source);
+      const code = withParameters(source, ctx.parameterValues);
       const cacheInput = { code, settings: ctx.workerSettings, workerUrl: ctx.workerUrl };
 
       if (ctx.cache) {
@@ -2242,7 +2419,7 @@ async function buildLiveOpenUrl(ctx) {
       options: ctx.options,
       base: ctx.base,
     }) || new URLSearchParams();
-  params.set('pg_code', await encodeCode(code));
+  params.set('pg_code', await encodeCode(withParameters(code, ctx.parameterValues)));
   const settings = ctx.options.settings || {};
   const editorConfigured =
     ctx.attrs.editor !== undefined ||

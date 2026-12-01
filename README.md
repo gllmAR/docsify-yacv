@@ -21,7 +21,7 @@ show(part, vertices=False)  # cleaner look; edges remain selectable
 On a Docsify page this fence becomes an interactive viewer; on GitHub/Codeberg it stays a readable
 Python code block. The same Markdown works everywhere.
 
-[build123d recipes](build123d.md) · [Static models](models.md) · [Full reference](reference.md)
+[build123d recipes](build123d.md) · [Static models](models.md) · [Interactive parameters](parameters.md) · [Full reference](reference.md)
 
 ## Features
 
@@ -36,6 +36,9 @@ Python code block. The same Markdown works everywhere.
 - **Live coding, in the page** — edit Python in place or in a fullscreen split view, run it in the
   shared worker, and keep the same viewer/camera. The editor uses Pupitre UI's code-editor design
   and Prism Python highlighting; optional debounced auto-run. No Monaco, no external playground.
+- **Interactive parameters** — a `PARAMETERS` list adds a hideable slider panel; changing a value
+  reruns the source with `_B3D_LIVE_PARAMS` while keeping the same viewer iframe and camera. This is
+  the same convention as b3d-live.
 - **Configurable sandbox** — pin build123d versions (PyPI, branch, tag, PR), debug wheels, pip
   constraints, Monaco editor, extra packages via micropip.
 - **Fast perceived startup** — pair live code with a `preview` GLB and (optionally) a `poster`
@@ -150,6 +153,34 @@ Per-embed options are space separated: `height`, `title`, `version`/`b3d-version
 `lazy`, `auto-load`, `chrome`, `open`, `viewer`, `editable`, `autorun`, plus every yacv viewer setting (`edgeWidth=2`,
 `autoplay=false`, ...).
 Values with spaces must be quoted: `title="My part"`.
+
+### Interactive parameters
+
+Add a JSON-compatible `PARAMETERS` list to a live snippet:
+
+```python
+PARAMETERS = [
+  {"name": "width", "label": "Width", "type": "int",
+   "min": 20, "max": 80, "step": 2, "default": 44},
+  {"name": "hole", "label": "Hole diameter", "type": "float",
+   "min": 3, "max": 16, "step": 0.5, "default": 7, "unit": "mm"},
+]
+
+from build123d import *
+values = globals().get("_B3D_LIVE_PARAMS", {})
+width = float(values.get("width", 44))
+hole = float(values.get("hole", 7))
+...
+```
+
+The plugin renders a hideable **Parameters** panel. In worker mode the iframe
+is not recreated on a parameter change: the worker reruns the source with
+`_B3D_LIVE_PARAMS` and replaces only the model, preserving the camera and scene
+context. The panel can be toggled from **Params − / Params +**. This matches the
+b3d-live convention.
+
+See [Interactive parameters](parameters.md) for a live example and
+[Pharmakon components](components.md) for exported component previews.
 
 ### Static models
 

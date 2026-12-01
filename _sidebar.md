@@ -1,6 +1,8 @@
 - [Overview](/)
 - [build123d recipes](build123d.md)
 - [Static models](models.md)
+- [Interactive parameters](parameters.md)
+- [Pharmakon components](components.md)
 - [Reference](reference.md)
 
 ---

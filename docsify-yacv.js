@@ -1,4 +1,4 @@
-/*! docsify-yacv v0.1.0 | MIT | https://github.com/gllmAR/docsify-yacv */
+/*! docsify-yacv v0.2.0 | MIT | https://github.com/gllmAR/docsify-yacv */
 (() => {
   // src/encode.js
   var cache = /* @__PURE__ */ new Map();
@@ -1336,6 +1336,83 @@ ${indent}${extra}`);
     });
   }
 
+  // src/parameters.js
+  var PARAMETERS = /^[ \t]*PARAMETERS[ \t]*=[ \t]*(\[[\s\S]*?^[ \t]*\])/m;
+  function finite(value, fallback) {
+    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  }
+  function parseParameters(source) {
+    const match = PARAMETERS.exec(String(source || ""));
+    if (!match) return [];
+    let raw;
+    try {
+      raw = JSON.parse(match[1].replace(/,\s*([\]}])/g, "$1"));
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(raw)) return [];
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const name = String(item.name || "").trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) continue;
+      const type = item.type === "int" ? "int" : "float";
+      const step = Math.max(type === "int" ? 1 : 1e-4, finite(item.step, 1));
+      let min = finite(item.min, 0);
+      let max = finite(item.max, min + step);
+      if (max <= min) max = min + step;
+      const fallback = type === "int" ? Math.round(min) : min;
+      const initial = Math.min(max, Math.max(min, finite(item.default, fallback)));
+      seen.add(name);
+      const spec = {
+        name,
+        label: String(item.label || name),
+        type,
+        min,
+        max,
+        step,
+        default: type === "int" ? Math.round(initial) : initial
+      };
+      if (typeof item.unit === "string" && item.unit) spec.unit = item.unit;
+      out.push(spec);
+    }
+    return out;
+  }
+  function defaultValues(specs) {
+    return Object.fromEntries(specs.map((spec) => [spec.name, spec.default]));
+  }
+  function normalizeValues(specs, values = {}) {
+    const out = {};
+    for (const spec of specs) {
+      const value = finite(values[spec.name], spec.default);
+      const clamped = Math.min(spec.max, Math.max(spec.min, value));
+      out[spec.name] = spec.type === "int" ? Math.round(clamped) : Number(clamped.toFixed(6));
+    }
+    return out;
+  }
+  function withParameters(source, values) {
+    if (!values || Object.keys(values).length === 0) return source;
+    const block = `# docsify-yacv: interactive parameters
+_B3D_LIVE_PARAMS = ${JSON.stringify(values)}
+# end docsify-yacv parameters
+`;
+    const lines = String(source || "").split("\n");
+    let insert = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!/^\s*from\s+__future__\s+import\b/.test(lines[i])) continue;
+      insert = i + 1;
+      if (lines[i].includes("(") && !lines[i].includes(")")) {
+        while (insert < lines.length) {
+          const line = lines[insert++];
+          if (line.includes(")")) break;
+        }
+      }
+    }
+    lines.splice(insert, 0, block);
+    return lines.join("\n");
+  }
+
   // src/mount.js
   var PROCESSED = "data-yacv-processed";
   var stageContexts = /* @__PURE__ */ new WeakMap();
@@ -1654,11 +1731,19 @@ ${indent}${extra}`);
       slotSeq: 0,
       liveSlotHeld: false,
       liveTimer: null,
-      pendingUnload: false
+      pendingUnload: false,
+      parameterSpecs: [],
+      parameterValues: {},
+      parameterPanel: null,
+      parameterToggle: null,
+      parameterSignature: "",
+      parameterTimer: null,
+      parameterBusy: false
     };
     ctx.hasCode = hasCode;
     ctx.live = true;
     stageContexts.set(stage, ctx);
+    if (spec.code && spec.code.trim()) setupParameters(ctx, spec.code);
     const openAttr = pick(attrs, "open");
     if (chrome && options.openInNewTab && (openAttr === void 0 || toBool(openAttr, true))) addOpenButton(ctx);
     if (hasCode) addReloadButton(ctx);
@@ -1980,6 +2065,131 @@ ${indent}${extra}`);
     ctx.resolveStart = null;
     ctx.startPromise = null;
   }
+  function setupParameters(ctx, source) {
+    const specs = parseParameters(source);
+    const signature = JSON.stringify(specs);
+    const changed = signature !== ctx.parameterSignature;
+    ctx.parameterSignature = signature;
+    ctx.parameterSpecs = specs;
+    if (changed) {
+      ctx.parameterValues = normalizeValues(specs, ctx.parameterValues);
+      ctx.parameterVisible = true;
+    } else {
+      ctx.parameterValues = normalizeValues(specs, ctx.parameterValues);
+    }
+    if (!specs.length) {
+      if (ctx.parameterPanel) ctx.parameterPanel.hidden = true;
+      if (ctx.parameterToggle) ctx.parameterToggle.hidden = true;
+      return;
+    }
+    if (!ctx.parameterPanel) {
+      const panel = el("div", "yacv-params");
+      panel.setAttribute("data-yacv-params", "");
+      const head = el("div", "yacv-params-head");
+      const title = el("span", "yacv-params-title");
+      title.textContent = "Parameters";
+      const actions = el("span", "yacv-params-actions");
+      const reset = el("button", "yacv-params-btn");
+      reset.type = "button";
+      reset.textContent = "Reset";
+      reset.title = "Reset parameters to defaults";
+      reset.addEventListener("click", () => {
+        ctx.parameterValues = defaultValues(ctx.parameterSpecs);
+        renderParameters(ctx);
+        scheduleParameterRun(ctx);
+      });
+      const hide = el("button", "yacv-params-btn");
+      hide.type = "button";
+      hide.textContent = "Hide";
+      hide.title = "Hide parameter controls";
+      hide.addEventListener("click", () => setParameterVisible(ctx, false));
+      actions.append(reset, hide);
+      head.append(title, actions);
+      const body = el("div", "yacv-params-body");
+      panel.append(head, body);
+      ctx.container.insertBefore(panel, ctx.stage);
+      ctx.parameterPanel = panel;
+      const toggle = el("button", "yacv-btn");
+      toggle.type = "button";
+      toggle.textContent = "Params \u2212";
+      toggle.title = "Hide parameter controls";
+      toggle.addEventListener("click", () => setParameterVisible(ctx, ctx.parameterVisible === false));
+      ctx.actions.insertBefore(toggle, ctx.actions.firstChild);
+      ctx.parameterToggle = toggle;
+    }
+    if (changed) renderParameters(ctx);
+    ctx.parameterPanel.hidden = ctx.parameterVisible === false;
+    if (ctx.parameterToggle) {
+      ctx.parameterToggle.hidden = false;
+      ctx.parameterToggle.textContent = ctx.parameterVisible === false ? "Params +" : "Params \u2212";
+      ctx.parameterToggle.title = ctx.parameterVisible === false ? "Show parameter controls" : "Hide parameter controls";
+    }
+  }
+  function setParameterVisible(ctx, visible) {
+    ctx.parameterVisible = !!visible;
+    if (ctx.parameterPanel) ctx.parameterPanel.hidden = !ctx.parameterVisible;
+    if (ctx.parameterToggle) {
+      ctx.parameterToggle.textContent = ctx.parameterVisible ? "Params \u2212" : "Params +";
+      ctx.parameterToggle.title = ctx.parameterVisible ? "Hide parameter controls" : "Show parameter controls";
+    }
+  }
+  function renderParameters(ctx) {
+    if (!ctx.parameterPanel) return;
+    const body = ctx.parameterPanel.querySelector(".yacv-params-body");
+    if (!body) return;
+    body.textContent = "";
+    for (const spec of ctx.parameterSpecs) {
+      const row = el("label", "yacv-params-row");
+      const head = el("span", "yacv-params-row-head");
+      const name = el("span", "yacv-params-name");
+      name.textContent = spec.label || spec.name;
+      const value = el("span", "yacv-params-value");
+      const show = (next) => {
+        value.textContent = Number(next).toFixed(spec.type === "int" ? 0 : 2) + (spec.unit ? ` ${spec.unit}` : "");
+      };
+      show(ctx.parameterValues[spec.name] ?? spec.default);
+      head.append(name, value);
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = String(spec.min);
+      input.max = String(spec.max);
+      input.step = String(spec.step);
+      input.value = String(ctx.parameterValues[spec.name] ?? spec.default);
+      input.addEventListener("input", () => {
+        const raw = Number(input.value);
+        const next = spec.type === "int" ? Math.round(raw) : raw;
+        ctx.parameterValues[spec.name] = next;
+        show(next);
+        scheduleParameterRun(ctx);
+      });
+      row.append(head, input);
+      body.appendChild(row);
+    }
+  }
+  function scheduleParameterRun(ctx) {
+    if (ctx.parameterTimer) clearTimeout(ctx.parameterTimer);
+    ctx.parameterTimer = setTimeout(() => {
+      ctx.parameterTimer = null;
+      void runParameterUpdate(ctx);
+    }, 260);
+  }
+  async function runParameterUpdate(ctx) {
+    if (ctx.parameterBusy) return;
+    ctx.parameterBusy = true;
+    try {
+      if (!ctx.workerMode) {
+        await ensureLoaded(ctx);
+        reload(ctx);
+        return;
+      }
+      await ensureLoaded(ctx);
+      if (ctx.workerPromise) await ctx.workerPromise;
+      ctx.workerModels = null;
+      await startWorkerRun(ctx, true);
+    } finally {
+      ctx.parameterBusy = false;
+    }
+  }
   function ensureCode(ctx) {
     if (ctx.editedCode != null) return Promise.resolve(ctx.editedCode);
     if (ctx.inlineCode) {
@@ -2038,6 +2248,7 @@ ${indent}${extra}`);
         if (ctx.live !== false) {
           try {
             code = await ensureCode(ctx);
+            if (code && code.trim()) setupParameters(ctx, code);
           } catch (err) {
             if (!hasStaticModels(ctx)) throw err;
             console.warn("[docsify-yacv]", err);
@@ -2065,7 +2276,9 @@ ${indent}${extra}`);
         if (!params) {
           throw new Error("Nothing to show: add build123d code or a .glb/.gltf model.");
         }
-        if (viewerHasCode) params.set("pg_code", await encodeCode(code));
+        if (viewerHasCode) {
+          params.set("pg_code", await encodeCode(withParameters(code, ctx.parameterValues)));
+        }
         if (slot !== ctx.activeSlotId) return ctx;
         const url = buildViewerUrl(ctx.viewer, params);
         ctx.url = url;
@@ -2298,6 +2511,7 @@ ${indent}${extra}`);
     }
     if (ctx.autorunTimer) clearTimeout(ctx.autorunTimer);
     ctx.autorunTimer = null;
+    setupParameters(ctx, code);
     setEditedCode(ctx, code, "run");
     ctx.live = true;
     ctx.lastRunCode = code;
@@ -2828,12 +3042,14 @@ ${indent}${extra}`);
     }
     applyWorkerModels(ctx);
   }
-  function startWorkerRun(ctx) {
-    if (!ctx.workerMode || ctx.workerPromise || ctx.workerModels) return ctx.workerPromise;
+  function startWorkerRun(ctx, force = false) {
+    if (!ctx.workerMode || ctx.workerPromise || ctx.workerModels && !force) return ctx.workerPromise;
     ctx.workerPromise = (async () => {
       try {
-        const code = await ensureCode(ctx);
-        if (!code || !code.trim()) return;
+        const source = await ensureCode(ctx);
+        if (!source || !source.trim()) return;
+        setupParameters(ctx, source);
+        const code = withParameters(source, ctx.parameterValues);
         const cacheInput = { code, settings: ctx.workerSettings, workerUrl: ctx.workerUrl };
         if (ctx.cache) {
           const cached = await getCachedResult(cacheInput);
@@ -2976,7 +3192,7 @@ ${indent}${extra}`);
       options: ctx.options,
       base: ctx.base
     }) || new URLSearchParams();
-    params.set("pg_code", await encodeCode(code));
+    params.set("pg_code", await encodeCode(withParameters(code, ctx.parameterValues)));
     const settings = ctx.options.settings || {};
     const editorConfigured = ctx.attrs.editor !== void 0 || ctx.attrs["pg-opacity-loading"] !== void 0 || ctx.attrs.pg_opacity_loading !== void 0 || ctx.options.editorExplicit === true || "pg_opacity_loading" in settings || "pg-opacity-loading" in settings || "pgopacityloading" in settings;
     const openEditor = editorConfigured ? params.get("pg_opacity_loading") || "0" : "0.9";
@@ -3322,6 +3538,73 @@ ${indent}${extra}`);
   flex: none;
   fill: currentColor;
   opacity: 0.85;
+}
+
+.yacv-params {
+  padding: 1px 12px 3px;
+  border-bottom: 1px solid var(--yacv-border-soft);
+  background: var(--yacv-tint);
+  font-size: 12px;
+}
+
+.yacv-params[hidden] { display: none; }
+
+.yacv-params-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yacv-params-title {
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.yacv-params-actions {
+  display: flex;
+  gap: 9px;
+}
+
+.yacv-params-btn {
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 11px var(--yacv-font);
+  opacity: 0.78;
+  cursor: pointer;
+}
+
+.yacv-params-btn:hover { opacity: 1; }
+
+.yacv-params-body { padding: 2px 0 1px; }
+
+.yacv-params-row {
+  display: block;
+  margin: 7px 0 0;
+}
+
+.yacv-params-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.yacv-params-name { font-weight: 500; }
+
+.yacv-params-value {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.yacv-params-row input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  accent-color: var(--vscode-focusBorder, #2f81f7);
 }
 
 .yacv-stage {

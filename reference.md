@@ -226,6 +226,30 @@ npm run viewer:manifest
 
 Set `preloadViewer: false` if you do not want to preload the viewer.
 
+## Interactive parameters
+
+A live snippet can expose a JSON-compatible `PARAMETERS` list:
+
+```python
+PARAMETERS = [
+  {"name": "width", "label": "Width", "type": "int",
+   "min": 20, "max": 80, "step": 2, "default": 44},
+  {"name": "hole", "label": "Hole diameter", "type": "float",
+   "min": 3, "max": 16, "step": 0.5, "default": 7, "unit": "mm"},
+]
+
+from build123d import *
+values = globals().get("_B3D_LIVE_PARAMS", {})
+width = float(values.get("width", 44))
+hole = float(values.get("hole", 7))
+```
+
+The plugin renders a hideable **Parameters** panel and injects
+`_B3D_LIVE_PARAMS` into the source for every run. In worker mode, changing a
+value keeps the iframe and camera alive and replaces only the worker's models.
+Use **Params − / Params +** or the panel **Hide** action. This is the same
+convention used by b3d-live. See [Interactive parameters](parameters.md).
+
 ## Live editing and fullscreen
 
 Every live code panel gets an **Edit** action when `liveEdit` is enabled (default). The editor is a

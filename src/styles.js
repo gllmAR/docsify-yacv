@@ -125,6 +125,73 @@ export const CSS = `
   opacity: 0.85;
 }
 
+.yacv-params {
+  padding: 1px 12px 3px;
+  border-bottom: 1px solid var(--yacv-border-soft);
+  background: var(--yacv-tint);
+  font-size: 12px;
+}
+
+.yacv-params[hidden] { display: none; }
+
+.yacv-params-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yacv-params-title {
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.yacv-params-actions {
+  display: flex;
+  gap: 9px;
+}
+
+.yacv-params-btn {
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 11px var(--yacv-font);
+  opacity: 0.78;
+  cursor: pointer;
+}
+
+.yacv-params-btn:hover { opacity: 1; }
+
+.yacv-params-body { padding: 2px 0 1px; }
+
+.yacv-params-row {
+  display: block;
+  margin: 7px 0 0;
+}
+
+.yacv-params-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.yacv-params-name { font-weight: 500; }
+
+.yacv-params-value {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.yacv-params-row input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  accent-color: var(--vscode-focusBorder, #2f81f7);
+}
+
 .yacv-stage {
   position: relative;
   height: var(--yacv-height, 480px);
