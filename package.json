@@ -1,6 +1,6 @@
 {
   "name": "docsify-yacv",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Yet Another CAD Viewer (yacv) plugin for docsify 5 with first-class build123d support: live in-browser build123d playgrounds and static GLB/GLTF models.",
   "license": "MIT",
   "author": "Gllmar",

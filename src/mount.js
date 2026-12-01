@@ -1051,25 +1051,46 @@ function renderParameters(ctx) {
     name.textContent = spec.label || spec.name;
     const value = el('span', 'pui-unit yacv-params-value');
     const show = next => {
-      value.textContent = Number(next).toFixed(spec.type === 'int' ? 0 : 2) +
-        (spec.unit ? ` ${spec.unit}` : '');
+      if (spec.type === 'enum') {
+        value.textContent = String(next);
+      } else {
+        value.textContent = Number(next).toFixed(spec.type === 'int' ? 0 : 2) +
+          (spec.unit ? ` ${spec.unit}` : '');
+      }
     };
     show(ctx.parameterValues[spec.name] ?? spec.default);
     const control = el('div', 'pui-control-row');
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.min = String(spec.min);
-    input.max = String(spec.max);
-    input.step = String(spec.step);
-    input.value = String(ctx.parameterValues[spec.name] ?? spec.default);
-    input.addEventListener('input', () => {
-      const raw = Number(input.value);
-      const next = spec.type === 'int' ? Math.round(raw) : raw;
-      ctx.parameterValues[spec.name] = next;
-      show(next);
-      scheduleParameterRun(ctx);
-    });
-    control.append(input, value);
+    if (spec.type === 'enum') {
+      const select = document.createElement('select');
+      for (const choice of spec.choices || []) {
+        const option = document.createElement('option');
+        option.value = choice;
+        option.textContent = choice;
+        select.appendChild(option);
+      }
+      select.value = String(ctx.parameterValues[spec.name] ?? spec.default);
+      select.addEventListener('change', () => {
+        ctx.parameterValues[spec.name] = select.value;
+        show(select.value);
+        scheduleParameterRun(ctx);
+      });
+      control.append(select);
+    } else {
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = String(spec.min);
+      input.max = String(spec.max);
+      input.step = String(spec.step);
+      input.value = String(ctx.parameterValues[spec.name] ?? spec.default);
+      input.addEventListener('input', () => {
+        const raw = Number(input.value);
+        const next = spec.type === 'int' ? Math.round(raw) : raw;
+        ctx.parameterValues[spec.name] = next;
+        show(next);
+        scheduleParameterRun(ctx);
+      });
+      control.append(input, value);
+    }
     row.append(name, control);
     body.appendChild(row);
   }

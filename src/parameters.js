@@ -77,8 +77,12 @@ export function parseParameters(source) {
     const name = String(item.name || item.id || '').trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) continue;
     const kind = String(item.type || 'float').toLowerCase();
-    const type = kind === 'int' || kind === 'integer' ? 'int' : 'float';
-    const step = Math.max(type === 'int' ? 1 : 0.0001, finite(item.step, 1));
+    const type = kind === 'enum' ? 'enum'
+      : kind === 'int' || kind === 'integer' ? 'int' : 'float';
+    const choices = Array.isArray(item.choices) ? item.choices.map(String) : undefined;
+    if (type === 'enum' && (!choices || !choices.length)) continue;
+    const step = Math.max(type === 'int' ? 1 : type === 'enum' ? 0 : 0.0001,
+                          finite(item.step, 1));
     let min = finite(item.min ?? item.minimum, 0);
     let max = finite(item.max ?? item.maximum, min + step);
     if (max <= min) max = min + step;
@@ -92,7 +96,10 @@ export function parseParameters(source) {
       min,
       max,
       step,
-      default: type === 'int' ? Math.round(initial) : initial,
+      default: type === 'enum'
+        ? String(item.default ?? choices[0])
+        : type === 'int' ? Math.round(initial) : initial,
+      ...(type === 'enum' ? { choices } : {}),
     };
     if (typeof item.unit === 'string' && item.unit) spec.unit = item.unit;
     if (typeof item.control === 'string' && item.control) spec.control = item.control;
@@ -116,7 +123,13 @@ export function defaultValues(specs) {
 export function normalizeValues(specs, values = {}) {
   const out = {};
   for (const spec of specs) {
-    const value = finite(values[spec.name], spec.default);
+    if (spec.type === 'enum') {
+      const value = String(values[spec.name] ?? spec.default);
+      out[spec.name] = spec.choices.includes(value) ? value : String(spec.default);
+      continue;
+    }
+    const fallback = typeof spec.default === 'number' ? spec.default : spec.min;
+    const value = finite(values[spec.name], fallback);
     const clamped = Math.min(spec.max, Math.max(spec.min, value));
     out[spec.name] = spec.type === 'int' ? Math.round(clamped) : Number(clamped.toFixed(6));
   }

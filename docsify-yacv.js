@@ -1,4 +1,4 @@
-/*! docsify-yacv v0.3.0 | MIT | https://github.com/gllmAR/docsify-yacv */
+/*! docsify-yacv v0.4.0 | MIT | https://github.com/gllmAR/docsify-yacv */
 (() => {
   // src/encode.js
   var cache = /* @__PURE__ */ new Map();
@@ -1410,8 +1410,13 @@ ${indent}${extra}`);
       const name = String(item.name || item.id || "").trim();
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) continue;
       const kind = String(item.type || "float").toLowerCase();
-      const type = kind === "int" || kind === "integer" ? "int" : "float";
-      const step = Math.max(type === "int" ? 1 : 1e-4, finite(item.step, 1));
+      const type = kind === "enum" ? "enum" : kind === "int" || kind === "integer" ? "int" : "float";
+      const choices = Array.isArray(item.choices) ? item.choices.map(String) : void 0;
+      if (type === "enum" && (!choices || !choices.length)) continue;
+      const step = Math.max(
+        type === "int" ? 1 : type === "enum" ? 0 : 1e-4,
+        finite(item.step, 1)
+      );
       let min = finite(item.min ?? item.minimum, 0);
       let max = finite(item.max ?? item.maximum, min + step);
       if (max <= min) max = min + step;
@@ -1425,7 +1430,8 @@ ${indent}${extra}`);
         min,
         max,
         step,
-        default: type === "int" ? Math.round(initial) : initial
+        default: type === "enum" ? String(item.default ?? choices[0]) : type === "int" ? Math.round(initial) : initial,
+        ...type === "enum" ? { choices } : {}
       };
       if (typeof item.unit === "string" && item.unit) spec.unit = item.unit;
       if (typeof item.control === "string" && item.control) spec.control = item.control;
@@ -1441,7 +1447,13 @@ ${indent}${extra}`);
   function normalizeValues(specs, values = {}) {
     const out = {};
     for (const spec of specs) {
-      const value = finite(values[spec.name], spec.default);
+      if (spec.type === "enum") {
+        const value2 = String(values[spec.name] ?? spec.default);
+        out[spec.name] = spec.choices.includes(value2) ? value2 : String(spec.default);
+        continue;
+      }
+      const fallback = typeof spec.default === "number" ? spec.default : spec.min;
+      const value = finite(values[spec.name], fallback);
       const clamped = Math.min(spec.max, Math.max(spec.min, value));
       out[spec.name] = spec.type === "int" ? Math.round(clamped) : Number(clamped.toFixed(6));
     }
@@ -2225,24 +2237,45 @@ _B3D_LIVE_PARAMS = B3D_PARAMS
       name.textContent = spec.label || spec.name;
       const value = el("span", "pui-unit yacv-params-value");
       const show = (next) => {
-        value.textContent = Number(next).toFixed(spec.type === "int" ? 0 : 2) + (spec.unit ? ` ${spec.unit}` : "");
+        if (spec.type === "enum") {
+          value.textContent = String(next);
+        } else {
+          value.textContent = Number(next).toFixed(spec.type === "int" ? 0 : 2) + (spec.unit ? ` ${spec.unit}` : "");
+        }
       };
       show(ctx.parameterValues[spec.name] ?? spec.default);
       const control = el("div", "pui-control-row");
-      const input = document.createElement("input");
-      input.type = "range";
-      input.min = String(spec.min);
-      input.max = String(spec.max);
-      input.step = String(spec.step);
-      input.value = String(ctx.parameterValues[spec.name] ?? spec.default);
-      input.addEventListener("input", () => {
-        const raw = Number(input.value);
-        const next = spec.type === "int" ? Math.round(raw) : raw;
-        ctx.parameterValues[spec.name] = next;
-        show(next);
-        scheduleParameterRun(ctx);
-      });
-      control.append(input, value);
+      if (spec.type === "enum") {
+        const select = document.createElement("select");
+        for (const choice of spec.choices || []) {
+          const option = document.createElement("option");
+          option.value = choice;
+          option.textContent = choice;
+          select.appendChild(option);
+        }
+        select.value = String(ctx.parameterValues[spec.name] ?? spec.default);
+        select.addEventListener("change", () => {
+          ctx.parameterValues[spec.name] = select.value;
+          show(select.value);
+          scheduleParameterRun(ctx);
+        });
+        control.append(select);
+      } else {
+        const input = document.createElement("input");
+        input.type = "range";
+        input.min = String(spec.min);
+        input.max = String(spec.max);
+        input.step = String(spec.step);
+        input.value = String(ctx.parameterValues[spec.name] ?? spec.default);
+        input.addEventListener("input", () => {
+          const raw = Number(input.value);
+          const next = spec.type === "int" ? Math.round(raw) : raw;
+          ctx.parameterValues[spec.name] = next;
+          show(next);
+          scheduleParameterRun(ctx);
+        });
+        control.append(input, value);
+      }
       row.append(name, control);
       body.appendChild(row);
     }

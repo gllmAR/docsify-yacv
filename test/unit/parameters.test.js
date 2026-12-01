@@ -45,6 +45,16 @@ test('parses b3d-params/1 object and comment-block forms', () => {
   assert.deepEqual(parseParameters(blockSource).map(p => [p.name, p.default]), [['height', 12]]);
 });
 
+test('parses enum choices and preserves string values', () => {
+  const source = `PARAMETERS = {"schema":"b3d-params/1","parameters":[
+    {"id":"lens","type":"enum","choices":["wide","long"],"default":"wide"}]}`;
+  const specs = parseParameters(source);
+  assert.equal(specs[0].type, 'enum');
+  assert.deepEqual(specs[0].choices, ['wide', 'long']);
+  assert.deepEqual(normalizeValues(specs, { lens: 'long' }), { lens: 'long' });
+  assert.deepEqual(normalizeValues(specs, { lens: 'bad' }), { lens: 'wide' });
+});
+
 test('malformed parameter blocks are ignored', () => {
   assert.deepEqual(parseParameters('PARAMETERS = [{oops}]'), []);
   assert.equal(withParameters('x = 1\n', {}), 'x = 1\n');
