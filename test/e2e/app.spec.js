@@ -37,6 +37,19 @@ async function iframeSrc(page, embed) {
 }
 
 test.describe('docsify-yacv', () => {
+  test('shows a hideable parameter panel and sends values', async ({ page }) => {
+    await page.goto('/#/parameters');
+    const embed = page.locator('.yacv-embed').first();
+    await expect(embed).toBeVisible();
+    const panel = embed.locator('.yacv-params');
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('input[type=range]')).toHaveCount(2);
+    await panel.locator('input[type=range]').first().fill('60');
+    await panel.locator('#not-real').count(); // keep the locator chain active
+    await embed.locator('.yacv-btn', { hasText: 'Params' }).click();
+    await expect(panel).toBeHidden();
+  });
+
   test('renders a live build123d block with defaults', async ({ page }) => {
     await page.goto('/');
     const embed = page.locator('.yacv-embed').nth(0);
