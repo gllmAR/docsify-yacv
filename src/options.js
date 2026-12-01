@@ -81,6 +81,8 @@ export const RESERVED_ATTRS = new Set([
   'build123d',
   'python',
   'preload',
+  'sheet',
+  'sheets',
   'id',
   'class',
   'style',

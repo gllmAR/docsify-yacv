@@ -549,6 +549,19 @@ function resolveModelUrls({ models = [], attrs = {}, base } = {}) {
   }
   return resolved;
 }
+function resolveSheetUrls({ attrs = {}, base } = {}) {
+  attrs = normalizeAttrs(attrs);
+  const candidates = [
+    ...splitList(pickAttr(attrs, "sheets")),
+    ...splitList(pickAttr(attrs, "sheet"))
+  ];
+  const resolved = [];
+  for (const candidate of candidates) {
+    const url = resolveUrl(candidate, base);
+    if (url && !resolved.includes(url)) resolved.push(url);
+  }
+  return resolved;
+}
 function buildParams({ hasCode, models = [], attrs = {}, options, base }) {
   const params = new URLSearchParams();
   attrs = normalizeAttrs(attrs);
@@ -1594,6 +1607,7 @@ function createEmbed(spec, vm, options) {
   const openViewer = stringAttr(pick(attrs, "openviewer")) || options.openViewer || viewer;
   const version = stringAttr(pick(attrs, "version", "b3dversion", "pgversion", "pg_version")) || options.version;
   const modelCount = spec.models.length + splitList(pick(attrs, "models")).length + splitList(pick(attrs, "src")).length + splitList(pick(attrs, "preview")).length + splitList(pick(attrs, "preload")).length;
+  const sheets = resolveSheetUrls({ attrs, base });
   const autoLoad = pick(attrs, "autoload") === void 0 ? options.autoLoad : toBool(pick(attrs, "autoload"), options.autoLoad);
   const cache2 = pick(attrs, "cache") === void 0 ? options.cache : toBool(pick(attrs, "cache"), options.cache);
   const editable = pick(attrs, "editable", "liveedit", "editcode") === void 0 ? options.liveEdit !== false : toBool(pick(attrs, "editable", "liveedit", "editcode"), options.liveEdit !== false);
@@ -1750,13 +1764,21 @@ function createEmbed(spec, vm, options) {
     parameterToggle: null,
     parameterSignature: "",
     parameterTimer: null,
-    parameterBusy: false
+    parameterBusy: false,
+    sheets,
+    sheetLayer: null,
+    sheetIndex: 0,
+    sheetScale: 1,
+    sheetX: 0,
+    sheetY: 0,
+    sheetDrag: null
   };
   ctx.hasCode = hasCode;
   ctx.live = true;
   stageContexts.set(stage, ctx);
   if (spec.code && spec.code.trim()) setupParameters(ctx, spec.code);
   if (hasCode) addPartButton(ctx);
+  if (sheets.length) addSheetButton(ctx);
   const openAttr = pick(attrs, "open");
   if (chrome && options.openInNewTab && (openAttr === void 0 || toBool(openAttr, true))) addOpenButton(ctx);
   if (hasCode) addReloadButton(ctx);
@@ -3217,6 +3239,173 @@ async function buildLiveOpenUrl(ctx) {
   params.set("pg_opacity_loaded", openEditor);
   return buildViewerUrl(ctx.openViewer, params);
 }
+function addSheetButton(ctx) {
+  if (!ctx.chrome || !ctx.sheets || ctx.sheets.length === 0) return;
+  void ensurePuiStyles(ctx.puiCss || "");
+  const btn = el("button", "pui-button yacv-sheet-button");
+  btn.type = "button";
+  btn.title = ctx.sheets.length > 1 ? "Choose a drawing sheet" : "Show drawing sheet";
+  btn.setAttribute("aria-label", btn.title);
+  const label = el("span");
+  label.textContent = "Sheet";
+  btn.appendChild(label);
+  btn.addEventListener("click", () => openSheet(ctx, ctx.sheetIndex || 0));
+  ctx.actions.appendChild(btn);
+  ctx.sheetButton = btn;
+}
+function openSheet(ctx, index) {
+  if (!ctx.sheets || !ctx.sheets.length) return;
+  const layer = ensureSheetLayer(ctx);
+  ctx.sheetIndex = Math.max(0, Math.min(ctx.sheets.length - 1, index));
+  const image = layer.querySelector(".yacv-sheet-image");
+  const select = layer.querySelector(".yacv-sheet-select");
+  const title = layer.querySelector(".yacv-sheet-title");
+  if (select) select.value = String(ctx.sheetIndex);
+  if (title) title.textContent = ctx.title || "Drawing sheet";
+  image.onload = () => fitSheet(ctx);
+  image.onerror = () => {
+    image.alt = "Could not load the drawing sheet";
+    image.removeAttribute("src");
+  };
+  image.src = ctx.sheets[ctx.sheetIndex];
+  layer.hidden = false;
+  document.documentElement.classList.add("yacv-sheet-open");
+  fitSheet(ctx);
+}
+function ensureSheetLayer(ctx) {
+  if (ctx.sheetLayer) return ctx.sheetLayer;
+  const layer = el("div", "yacv-sheet-layer");
+  layer.hidden = true;
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "Drawing sheet");
+  const toolbar = el("div", "pui yacv-sheet-toolbar");
+  const title = el("span", "yacv-sheet-title");
+  title.textContent = ctx.title || "Drawing sheet";
+  const select = el("select", "yacv-sheet-select");
+  select.title = "Switch drawing sheet";
+  for (let i = 0; i < ctx.sheets.length; i += 1) {
+    const option = document.createElement("option");
+    option.value = String(i);
+    option.textContent = sheetLabel(ctx.sheets[i], i);
+    select.appendChild(option);
+  }
+  if (ctx.sheets.length <= 1) select.hidden = true;
+  select.addEventListener("change", () => openSheet(ctx, Number(select.value)));
+  const fit = el("button", "pui-button");
+  fit.type = "button";
+  fit.textContent = "Fit";
+  fit.addEventListener("click", () => fitSheet(ctx));
+  const close = el("button", "pui-button");
+  close.type = "button";
+  close.textContent = "Close";
+  close.addEventListener("click", () => closeSheet(ctx));
+  const actions = el("span", "pui-actions");
+  actions.append(select, fit, close);
+  toolbar.append(title, actions);
+  const viewport = el("div", "yacv-sheet-viewport");
+  const image = document.createElement("img");
+  image.className = "yacv-sheet-image";
+  image.alt = "Drawing sheet";
+  image.draggable = false;
+  viewport.appendChild(image);
+  layer.append(toolbar, viewport);
+  document.body.appendChild(layer);
+  ctx.sheetLayer = layer;
+  viewport.addEventListener("pointerdown", (event) => {
+    ctx.sheetDrag = {
+      x: event.clientX,
+      y: event.clientY,
+      sx: ctx.sheetX,
+      sy: ctx.sheetY
+    };
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("is-dragging");
+  });
+  viewport.addEventListener("pointermove", (event) => {
+    if (!ctx.sheetDrag) return;
+    ctx.sheetX = ctx.sheetDrag.sx + event.clientX - ctx.sheetDrag.x;
+    ctx.sheetY = ctx.sheetDrag.sy + event.clientY - ctx.sheetDrag.y;
+    applySheetTransform(ctx);
+  });
+  const end = (event) => {
+    if (!ctx.sheetDrag) return;
+    ctx.sheetDrag = null;
+    viewport.classList.remove("is-dragging");
+    try {
+      viewport.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+  };
+  viewport.addEventListener("pointerup", end);
+  viewport.addEventListener("pointercancel", end);
+  viewport.addEventListener("wheel", (event) => {
+    if (layer.hidden) return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+    zoomSheet(ctx, factor, event.clientX, event.clientY);
+  }, { passive: false });
+  layer.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeSheet(ctx);
+  });
+  return layer;
+}
+function sheetLabel(url, index) {
+  try {
+    const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
+    return name.replace(/\.(svg|png|webp)$/i, "") || `Sheet ${index + 1}`;
+  } catch {
+    return `Sheet ${index + 1}`;
+  }
+}
+function fitSheet(ctx) {
+  const layer = ctx.sheetLayer;
+  if (!layer) return;
+  const viewport = layer.querySelector(".yacv-sheet-viewport");
+  const image = layer.querySelector(".yacv-sheet-image");
+  if (!viewport || !image) return;
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  if (width < 2 || height < 2) {
+    requestAnimationFrame(() => fitSheet(ctx));
+    return;
+  }
+  const naturalWidth = image.naturalWidth || 800;
+  const naturalHeight = image.naturalHeight || 600;
+  ctx.sheetScale = Math.max(0.02, Math.min(
+    (width - 32) / naturalWidth,
+    (height - 32) / naturalHeight
+  ));
+  ctx.sheetX = (width - naturalWidth * ctx.sheetScale) / 2;
+  ctx.sheetY = (height - naturalHeight * ctx.sheetScale) / 2;
+  applySheetTransform(ctx);
+}
+function applySheetTransform(ctx) {
+  const layer = ctx.sheetLayer;
+  if (!layer) return;
+  const image = layer.querySelector(".yacv-sheet-image");
+  if (image) {
+    image.style.transform = `translate(${ctx.sheetX}px, ${ctx.sheetY}px) scale(${ctx.sheetScale})`;
+  }
+}
+function zoomSheet(ctx, factor, clientX, clientY) {
+  const layer = ctx.sheetLayer;
+  if (!layer) return;
+  const viewport = layer.querySelector(".yacv-sheet-viewport");
+  const rect = viewport.getBoundingClientRect();
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
+  const wx = (mx - ctx.sheetX) / ctx.sheetScale;
+  const wy = (my - ctx.sheetY) / ctx.sheetScale;
+  ctx.sheetScale = Math.max(0.05, Math.min(20, ctx.sheetScale * factor));
+  ctx.sheetX = mx - wx * ctx.sheetScale;
+  ctx.sheetY = my - wy * ctx.sheetScale;
+  applySheetTransform(ctx);
+}
+function closeSheet(ctx) {
+  if (ctx.sheetLayer) ctx.sheetLayer.hidden = true;
+  document.documentElement.classList.remove("yacv-sheet-open");
+}
 function addPartButton(ctx) {
   if (!ctx.chrome || !ctx.hasCode) return;
   const btn = el("button", "yacv-btn");
@@ -3584,6 +3773,55 @@ var CSS = `
   opacity: 0.85;
 }
 
+.yacv-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  background: var(--pui-bg, #f6f7f9);
+}
+.yacv-sheet-layer[hidden] { display: none; }
+.yacv-sheet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pui-border, #c9d1dc);
+  border-radius: 0;
+}
+.yacv-sheet-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.yacv-sheet-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  background: var(--pui-surface-2, #eef1f5);
+}
+.yacv-sheet-viewport.is-dragging { cursor: grabbing; }
+.yacv-sheet-image {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  user-select: none;
+  pointer-events: none;
+  background: #fff;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+html.yacv-sheet-open { overflow: hidden; }
+@media (max-width: 640px) {
+  .yacv-sheet-toolbar { flex-wrap: wrap; }
+  .yacv-sheet-toolbar .pui-actions { width: 100%; justify-content: flex-end; }
+}
 .yacv-params {
   margin: 0;
   border-width: 0 0 1px;

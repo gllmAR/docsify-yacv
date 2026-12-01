@@ -183,6 +183,20 @@ b3d-live convention.
 See [Interactive parameters](parameters.md) for a live example and
 [Pharmakon components](components.md) for exported component previews.
 
+### Drawing sheets
+
+Static SVG/PNG sheets use `sheet` or `sheets`. The toolbar gets a **Sheet**
+button, a selector for multiple sheets, and a fit/zoom/pan overlay.
+
+```markdown
+```yacv height=460 title="VOX integration" sheets="out/projection.svg,out/speakers.svg,out/lectern.svg"
+assets/assembly.glb
+```
+```
+
+Sheets are static files. Live Python sheet generation remains b3d-live-only
+because the yacv iframe has no sheet bridge.
+
 ### Static models
 
 ````markdown

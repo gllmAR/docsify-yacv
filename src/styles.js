@@ -125,6 +125,55 @@ export const CSS = `
   opacity: 0.85;
 }
 
+.yacv-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  background: var(--pui-bg, #f6f7f9);
+}
+.yacv-sheet-layer[hidden] { display: none; }
+.yacv-sheet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pui-border, #c9d1dc);
+  border-radius: 0;
+}
+.yacv-sheet-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.yacv-sheet-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  background: var(--pui-surface-2, #eef1f5);
+}
+.yacv-sheet-viewport.is-dragging { cursor: grabbing; }
+.yacv-sheet-image {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  user-select: none;
+  pointer-events: none;
+  background: #fff;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+html.yacv-sheet-open { overflow: hidden; }
+@media (max-width: 640px) {
+  .yacv-sheet-toolbar { flex-wrap: wrap; }
+  .yacv-sheet-toolbar .pui-actions { width: 100%; justify-content: flex-end; }
+}
 .yacv-params {
   margin: 0;
   border-width: 0 0 1px;

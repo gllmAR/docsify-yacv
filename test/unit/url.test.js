@@ -8,6 +8,7 @@ import {
   normalizeConstraints,
   normalizeSettingValue,
   parseShowCode,
+  resolveSheetUrls,
 } from '../../src/url.js';
 
 const base = 'https://docs.example.com/guide/';
@@ -213,4 +214,17 @@ test('parseShowCode', () => {
   assert.equal(parseShowCode('hide'), false);
   assert.equal(parseShowCode('false'), false);
   assert.equal(parseShowCode('maybe'), null);
+});
+
+test('resolveSheetUrls: single/multiple sheets resolve against the page base', () => {
+  const base = 'https://docs.example.com/guide/integration/';
+  assert.deepEqual(resolveSheetUrls({
+    attrs: { sheets: 'out/projection.svg, out/lectern.svg' }, base,
+  }), [
+    'https://docs.example.com/guide/integration/out/projection.svg',
+    'https://docs.example.com/guide/integration/out/lectern.svg',
+  ]);
+  assert.deepEqual(resolveSheetUrls({
+    attrs: { sheet: 'out/mirror.svg' }, base,
+  }), ['https://docs.example.com/guide/integration/out/mirror.svg']);
 });

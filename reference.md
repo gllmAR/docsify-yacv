@@ -85,6 +85,7 @@ show(Box(10, 10, 10))
 | `code`            | `show-code`                | Show/hide the source panel (`show`, `hide`, `true`, `false`). |
 | `code-src`        |                            | External `.py` file to execute (instead of inline code). |
 | `models`          | `src`, `preload`          | Static model URL(s) to load, comma separated. |
+| `sheet` / `sheets` | | Static SVG/PNG drawing sheet URL(s), comma separated; enables the Sheet selector. |
 | `preview`         |                           | Static GLB shown while live code boots (use `#name=<variable>` to let yacv replace it). |
 | `poster`          |                           | Image shown instantly for preview-only embeds; hover/tap loads the viewer. |
 | `lazy`            |                            | Override the global lazy setting. |

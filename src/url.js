@@ -140,6 +140,27 @@ export function resolveModelUrls({ models = [], attrs = {}, base } = {}) {
 }
 
 /**
+ * Resolves static drawing-sheet SVG/PNG URLs for an embed.
+ * @param {Object} params
+ * @param {Record<string, unknown>} [params.attrs]
+ * @param {string | ((src: string) => string)} [params.base]
+ * @returns {string[]}
+ */
+export function resolveSheetUrls({ attrs = {}, base } = {}) {
+  attrs = normalizeAttrs(attrs);
+  const candidates = [
+    ...splitList(pickAttr(attrs, 'sheets')),
+    ...splitList(pickAttr(attrs, 'sheet')),
+  ];
+  const resolved = [];
+  for (const candidate of candidates) {
+    const url = resolveUrl(candidate, base);
+    if (url && !resolved.includes(url)) resolved.push(url);
+  }
+  return resolved;
+}
+
+/**
  * Builds the yacv viewer URL parameters for one embed.
  *
  * @param {Object} params
