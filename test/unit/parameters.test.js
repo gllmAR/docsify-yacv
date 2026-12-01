@@ -5,6 +5,7 @@ import {
   normalizeValues,
   parseParameters,
   withParameters,
+  standalonePartPy,
 } from '../../src/parameters.js';
 
 const SOURCE = `"""A study."""\nPARAMETERS = [
@@ -35,4 +36,12 @@ test('injects values after future imports and preserves the docstring', () => {
 test('malformed parameter blocks are ignored', () => {
   assert.deepEqual(parseParameters('PARAMETERS = [{oops}]'), []);
   assert.equal(withParameters('x = 1\n', {}), 'x = 1\n');
+});
+
+test('standalone export bakes values and a dependency header', () => {
+  const out = standalonePartPy(SOURCE, { tiles: 9, clearance: 0.4 }, 'test deps');
+  assert.match(out, /^# Self-contained docsify-yacv variation/);
+  assert.match(out, /Runtime dependencies: test deps/);
+  assert.match(out, /_B3D_LIVE_PARAMS = \{"tiles":9,"clearance":0.4\}/);
+  assert.ok(out.includes('"""A study."""'));
 });

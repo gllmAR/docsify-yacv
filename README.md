@@ -38,7 +38,8 @@ Python code block. The same Markdown works everywhere.
   and Prism Python highlighting; optional debounced auto-run. No Monaco, no external playground.
 - **Interactive parameters** — a `PARAMETERS` list adds a hideable slider panel; changing a value
   reruns the source with `_B3D_LIVE_PARAMS` while keeping the same viewer iframe and camera. This is
-  the same convention as b3d-live.
+  the same convention as b3d-live. **Part.py** downloads the current source with the selected
+  values baked in.
 - **Configurable sandbox** — pin build123d versions (PyPI, branch, tag, PR), debug wheels, pip
   constraints, Monaco editor, extra packages via micropip.
 - **Fast perceived startup** — pair live code with a `preview` GLB and (optionally) a `poster`

@@ -15,7 +15,7 @@ import { prefetchModelAssets, preloadViewerAssets } from './preload.js';
 import { createCodeEditor } from './editor.js';
 import { getWorkerRuntime } from './worker-runtime.js';
 import { getCachedResult, putCachedResult } from './result-cache.js';
-import { defaultValues, normalizeValues, parseParameters, withParameters } from './parameters.js';
+import { defaultValues, normalizeValues, parseParameters, standalonePartPy, withParameters } from './parameters.js';
 
 const PROCESSED = 'data-yacv-processed';
 
@@ -466,6 +466,7 @@ function createEmbed(spec, vm, options) {
   stageContexts.set(stage, ctx);
   if (spec.code && spec.code.trim()) setupParameters(ctx, spec.code);
 
+  if (hasCode) addPartButton(ctx);
   const openAttr = pick(attrs, 'open');
   if (chrome && options.openInNewTab && (openAttr === undefined || toBool(openAttr, true))) addOpenButton(ctx);
   if (hasCode) addReloadButton(ctx);
@@ -2433,6 +2434,39 @@ async function buildLiveOpenUrl(ctx) {
   params.set('pg_opacity_loading', openEditor);
   params.set('pg_opacity_loaded', openEditor);
   return buildViewerUrl(ctx.openViewer, params);
+}
+
+/**
+ * Downloads the current source with parameter values baked in.
+ * @param {EmbedContext} ctx
+ */
+function addPartButton(ctx) {
+  if (!ctx.chrome || !ctx.hasCode) return;
+  const btn = el('button', 'yacv-btn');
+  btn.type = 'button';
+  btn.title = 'Download this parameter variation as part.py';
+  btn.setAttribute('aria-label', btn.title);
+  const label = el('span');
+  label.textContent = 'Part.py';
+  btn.appendChild(label);
+  btn.addEventListener('click', async () => {
+    try {
+      const source = await ensureCode(ctx);
+      if (!source || !source.trim()) throw new Error('No Python source to export');
+      const text = standalonePartPy(source, ctx.parameterValues);
+      const blob = new Blob([text], { type: 'text/x-python;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'part.py';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[docsify-yacv] Part.py export failed:', err);
+    }
+  });
+  ctx.actions.appendChild(btn);
 }
 
 /**

@@ -99,3 +99,21 @@ export function withParameters(source, values) {
   lines.splice(insert, 0, block);
   return lines.join('\n');
 }
+
+
+/**
+ * A standalone variation: source with baked parameter values and a dependency
+ * header. Local Python imports are not bundled by the docsify plugin.
+ * @param {string} source
+ * @param {Record<string, number>} values
+ * @param {string} [dependencyNote]
+ */
+export function standalonePartPy(source, values, dependencyNote = 'build123d and optional b3d-kit') {
+  const header = [
+    '# Self-contained docsify-yacv variation',
+    '# Parameters are baked below; edit them or the source defaults.',
+    `# Runtime dependencies: ${dependencyNote}.`,
+    '',
+  ].join('\n');
+  return header + withParameters(source, values);
+}

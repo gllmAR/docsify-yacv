@@ -1412,6 +1412,15 @@ _B3D_LIVE_PARAMS = ${JSON.stringify(values)}
   lines.splice(insert, 0, block);
   return lines.join("\n");
 }
+function standalonePartPy(source, values, dependencyNote = "build123d and optional b3d-kit") {
+  const header = [
+    "# Self-contained docsify-yacv variation",
+    "# Parameters are baked below; edit them or the source defaults.",
+    `# Runtime dependencies: ${dependencyNote}.`,
+    ""
+  ].join("\n");
+  return header + withParameters(source, values);
+}
 
 // src/mount.js
 var PROCESSED = "data-yacv-processed";
@@ -1744,6 +1753,7 @@ function createEmbed(spec, vm, options) {
   ctx.live = true;
   stageContexts.set(stage, ctx);
   if (spec.code && spec.code.trim()) setupParameters(ctx, spec.code);
+  if (hasCode) addPartButton(ctx);
   const openAttr = pick(attrs, "open");
   if (chrome && options.openInNewTab && (openAttr === void 0 || toBool(openAttr, true))) addOpenButton(ctx);
   if (hasCode) addReloadButton(ctx);
@@ -3199,6 +3209,33 @@ async function buildLiveOpenUrl(ctx) {
   params.set("pg_opacity_loading", openEditor);
   params.set("pg_opacity_loaded", openEditor);
   return buildViewerUrl(ctx.openViewer, params);
+}
+function addPartButton(ctx) {
+  if (!ctx.chrome || !ctx.hasCode) return;
+  const btn = el("button", "yacv-btn");
+  btn.type = "button";
+  btn.title = "Download this parameter variation as part.py";
+  btn.setAttribute("aria-label", btn.title);
+  const label = el("span");
+  label.textContent = "Part.py";
+  btn.appendChild(label);
+  btn.addEventListener("click", async () => {
+    try {
+      const source = await ensureCode(ctx);
+      if (!source || !source.trim()) throw new Error("No Python source to export");
+      const text = standalonePartPy(source, ctx.parameterValues);
+      const blob = new Blob([text], { type: "text/x-python;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "part.py";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    } catch (err) {
+      console.error("[docsify-yacv] Part.py export failed:", err);
+    }
+  });
+  ctx.actions.appendChild(btn);
 }
 function addOpenButton(ctx) {
   const btn = el("button", "yacv-btn");
