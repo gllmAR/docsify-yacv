@@ -46,3 +46,12 @@ assets/components/fasteners.glb
 ```
 
 The source factories and `study.json` BOM live in the b3d-live repository.
+
+## Projector rigging
+
+```yacv height=400 title="Peerless projector mount + pipe + cheeseborough"
+assets/components/rigging.glb
+```
+
+Peerless universal mount envelope, 1-1/2 in NPS threaded pipe and cheeseborough.
+Coordination geometry only; not a certified rigging design.
