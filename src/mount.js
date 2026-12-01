@@ -12,7 +12,7 @@ import {
 } from './url.js';
 import { copyText, cssSize, normalizeKey, resolveUrl, splitList, toBool } from './util.js';
 import { prefetchModelAssets, preloadViewerAssets } from './preload.js';
-import { createCodeEditor } from './editor.js';
+import { createCodeEditor, ensurePuiStyles } from './editor.js';
 import { getWorkerRuntime } from './worker-runtime.js';
 import { getCachedResult, putCachedResult } from './result-cache.js';
 import { defaultValues, normalizeValues, parseParameters, standalonePartPy, withParameters } from './parameters.js';
@@ -961,13 +961,17 @@ function setupParameters(ctx, source) {
   }
 
   if (!ctx.parameterPanel) {
-    const panel = el('div', 'yacv-params');
+    void ensurePuiStyles(ctx.puiCss || '');
+    const panel = el('div', 'pui yacv-params');
     panel.setAttribute('data-yacv-params', '');
-    const head = el('div', 'yacv-params-head');
-    const title = el('span', 'yacv-params-title');
+    panel.setAttribute('data-density', 'compact');
+    const head = el('div', 'pui-header');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;';
+    const title = el('h3', 'pui-section-title');
     title.textContent = 'Parameters';
-    const actions = el('span', 'yacv-params-actions');
-    const reset = el('button', 'yacv-params-btn');
+    title.style.margin = '0';
+    const actions = el('span', 'pui-actions');
+    const reset = el('button', 'pui-button yacv-params-btn');
     reset.type = 'button';
     reset.textContent = 'Reset';
     reset.title = 'Reset parameters to defaults';
@@ -976,14 +980,14 @@ function setupParameters(ctx, source) {
       renderParameters(ctx);
       scheduleParameterRun(ctx);
     });
-    const hide = el('button', 'yacv-params-btn');
+    const hide = el('button', 'pui-button yacv-params-btn');
     hide.type = 'button';
     hide.textContent = 'Hide';
     hide.title = 'Hide parameter controls';
     hide.addEventListener('click', () => setParameterVisible(ctx, false));
     actions.append(reset, hide);
     head.append(title, actions);
-    const body = el('div', 'yacv-params-body');
+    const body = el('div', 'pui-fields yacv-params-body');
     panel.append(head, body);
     ctx.container.insertBefore(panel, ctx.stage);
     ctx.parameterPanel = panel;
@@ -1032,17 +1036,16 @@ function renderParameters(ctx) {
   if (!body) return;
   body.textContent = '';
   for (const spec of ctx.parameterSpecs) {
-    const row = el('label', 'yacv-params-row');
-    const head = el('span', 'yacv-params-row-head');
-    const name = el('span', 'yacv-params-name');
+    const row = el('label', 'pui-field yacv-params-row');
+    const name = el('span', 'pui-caption yacv-params-name');
     name.textContent = spec.label || spec.name;
-    const value = el('span', 'yacv-params-value');
+    const value = el('span', 'pui-unit yacv-params-value');
     const show = next => {
       value.textContent = Number(next).toFixed(spec.type === 'int' ? 0 : 2) +
         (spec.unit ? ` ${spec.unit}` : '');
     };
     show(ctx.parameterValues[spec.name] ?? spec.default);
-    head.append(name, value);
+    const control = el('div', 'pui-control-row');
     const input = document.createElement('input');
     input.type = 'range';
     input.min = String(spec.min);
@@ -1056,7 +1059,8 @@ function renderParameters(ctx) {
       show(next);
       scheduleParameterRun(ctx);
     });
-    row.append(head, input);
+    control.append(input, value);
+    row.append(name, control);
     body.appendChild(row);
   }
 }

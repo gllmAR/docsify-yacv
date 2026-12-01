@@ -56,6 +56,14 @@ function ensurePythonGrammar() {
  * @param {string} href
  * @returns {Promise<boolean>}
  */
+export function ensurePuiStyles(href) {
+  return loadPuiStyles(href);
+}
+
+/**
+ * @param {string} href
+ * @returns {Promise<boolean>}
+ */
 function loadPuiStyles(href) {
   if (typeof document === 'undefined') return Promise.resolve(false);
   if (!href) return Promise.resolve(false);

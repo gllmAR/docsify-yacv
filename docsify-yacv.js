@@ -708,6 +708,9 @@
     });
     return prismPromise;
   }
+  function ensurePuiStyles(href) {
+    return loadPuiStyles(href);
+  }
   function loadPuiStyles(href) {
     if (typeof document === "undefined") return Promise.resolve(false);
     if (!href) return Promise.resolve(false);
@@ -2093,13 +2096,17 @@ _B3D_LIVE_PARAMS = ${JSON.stringify(values)}
       return;
     }
     if (!ctx.parameterPanel) {
-      const panel = el("div", "yacv-params");
+      void ensurePuiStyles(ctx.puiCss || "");
+      const panel = el("div", "pui yacv-params");
       panel.setAttribute("data-yacv-params", "");
-      const head = el("div", "yacv-params-head");
-      const title = el("span", "yacv-params-title");
+      panel.setAttribute("data-density", "compact");
+      const head = el("div", "pui-header");
+      head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;";
+      const title = el("h3", "pui-section-title");
       title.textContent = "Parameters";
-      const actions = el("span", "yacv-params-actions");
-      const reset = el("button", "yacv-params-btn");
+      title.style.margin = "0";
+      const actions = el("span", "pui-actions");
+      const reset = el("button", "pui-button yacv-params-btn");
       reset.type = "button";
       reset.textContent = "Reset";
       reset.title = "Reset parameters to defaults";
@@ -2108,14 +2115,14 @@ _B3D_LIVE_PARAMS = ${JSON.stringify(values)}
         renderParameters(ctx);
         scheduleParameterRun(ctx);
       });
-      const hide = el("button", "yacv-params-btn");
+      const hide = el("button", "pui-button yacv-params-btn");
       hide.type = "button";
       hide.textContent = "Hide";
       hide.title = "Hide parameter controls";
       hide.addEventListener("click", () => setParameterVisible(ctx, false));
       actions.append(reset, hide);
       head.append(title, actions);
-      const body = el("div", "yacv-params-body");
+      const body = el("div", "pui-fields yacv-params-body");
       panel.append(head, body);
       ctx.container.insertBefore(panel, ctx.stage);
       ctx.parameterPanel = panel;
@@ -2149,16 +2156,15 @@ _B3D_LIVE_PARAMS = ${JSON.stringify(values)}
     if (!body) return;
     body.textContent = "";
     for (const spec of ctx.parameterSpecs) {
-      const row = el("label", "yacv-params-row");
-      const head = el("span", "yacv-params-row-head");
-      const name = el("span", "yacv-params-name");
+      const row = el("label", "pui-field yacv-params-row");
+      const name = el("span", "pui-caption yacv-params-name");
       name.textContent = spec.label || spec.name;
-      const value = el("span", "yacv-params-value");
+      const value = el("span", "pui-unit yacv-params-value");
       const show = (next) => {
         value.textContent = Number(next).toFixed(spec.type === "int" ? 0 : 2) + (spec.unit ? ` ${spec.unit}` : "");
       };
       show(ctx.parameterValues[spec.name] ?? spec.default);
-      head.append(name, value);
+      const control = el("div", "pui-control-row");
       const input = document.createElement("input");
       input.type = "range";
       input.min = String(spec.min);
@@ -2172,7 +2178,8 @@ _B3D_LIVE_PARAMS = ${JSON.stringify(values)}
         show(next);
         scheduleParameterRun(ctx);
       });
-      row.append(head, input);
+      control.append(input, value);
+      row.append(name, control);
       body.appendChild(row);
     }
   }
@@ -3578,70 +3585,25 @@ _B3D_LIVE_PARAMS = ${JSON.stringify(values)}
 }
 
 .yacv-params {
-  padding: 1px 12px 3px;
-  border-bottom: 1px solid var(--yacv-border-soft);
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
   background: var(--yacv-tint);
-  font-size: 12px;
 }
 
 .yacv-params[hidden] { display: none; }
 
-.yacv-params-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.yacv-params .pui-fields {
+  padding-bottom: 2px;
 }
 
-.yacv-params-title {
-  font-weight: 600;
-  font-size: 12.5px;
+.yacv-params .pui-field {
+  grid-template-columns: 132px minmax(0, 1fr);
 }
 
-.yacv-params-actions {
-  display: flex;
-  gap: 9px;
-}
-
-.yacv-params-btn {
-  margin: 0;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: 11px var(--yacv-font);
-  opacity: 0.78;
-  cursor: pointer;
-}
-
-.yacv-params-btn:hover { opacity: 1; }
-
-.yacv-params-body { padding: 2px 0 1px; }
-
-.yacv-params-row {
-  display: block;
-  margin: 7px 0 0;
-}
-
-.yacv-params-row-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.yacv-params-name { font-weight: 500; }
-
-.yacv-params-value {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.75;
-}
-
-.yacv-params-row input[type="range"] {
-  display: block;
-  width: 100%;
-  margin: 4px 0 0;
-  accent-color: var(--vscode-focusBorder, #2f81f7);
+.yacv-params .pui-field .pui-unit {
+  min-width: 3.4em;
+  text-align: end;
 }
 
 .yacv-stage {
