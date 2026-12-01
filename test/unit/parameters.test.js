@@ -28,9 +28,21 @@ test('parses and validates parameter metadata', () => {
 
 test('injects values after future imports and preserves the docstring', () => {
   const out = withParameters(SOURCE, { tiles: 13, clearance: 0.75 });
-  assert.match(out, /_B3D_LIVE_PARAMS = \{"tiles":13,"clearance":0.75\}/);
+  assert.match(out, /B3D_PARAMS = \{"tiles":13,"clearance":0.75\}/);
   assert.ok(out.indexOf('from __future__') < out.indexOf('_B3D_LIVE_PARAMS'));
   assert.ok(out.indexOf('"""A study."""') < out.indexOf('_B3D_LIVE_PARAMS'));
+});
+
+test('parses b3d-params/1 object and comment-block forms', () => {
+  const objectSource = `PARAMETERS = {
+    "schema": "b3d-params/1",
+    "parameters": [{"id":"width","type":"integer","minimum":10,"maximum":40,"default":20}]
+  }`;
+  assert.deepEqual(parseParameters(objectSource).map(p => [p.name, p.min, p.max]), [['width', 10, 40]]);
+  const blockSource = `# /// b3d-params
+# {"schema":"b3d-params/1","parameters":[{"id":"height","type":"number","default":12,"max":30}]}
+# ///`;
+  assert.deepEqual(parseParameters(blockSource).map(p => [p.name, p.default]), [['height', 12]]);
 });
 
 test('malformed parameter blocks are ignored', () => {
@@ -42,6 +54,6 @@ test('standalone export bakes values and a dependency header', () => {
   const out = standalonePartPy(SOURCE, { tiles: 9, clearance: 0.4 }, 'test deps');
   assert.match(out, /^# Self-contained docsify-yacv variation/);
   assert.match(out, /Runtime dependencies: test deps/);
-  assert.match(out, /_B3D_LIVE_PARAMS = \{"tiles":9,"clearance":0.4\}/);
+  assert.match(out, /B3D_PARAMS = \{"tiles":9,"clearance":0.4\}/);
   assert.ok(out.includes('"""A study."""'));
 });

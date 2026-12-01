@@ -2,6 +2,7 @@
 - [build123d recipes](build123d.md)
 - [Static models](models.md)
 - [Interactive parameters](parameters.md)
+- [Parameter interface spec](spec/b3d-params-v1.md)
 - [Pharmakon components](components.md)
 - [Reference](reference.md)
 

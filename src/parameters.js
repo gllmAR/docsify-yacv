@@ -5,7 +5,43 @@
  * in the Python source, injected as `_B3D_LIVE_PARAMS` before the worker runs.
  */
 
-const PARAMETERS = /^[ \t]*PARAMETERS[ \t]*=[ \t]*(\[[\s\S]*?^[ \t]*\])/m;
+const PARAMETERS = /^[ \t]*PARAMETERS[ \t]*=[ \t]*/m;
+const PARAMETER_BLOCK = /(?:^|\n)#[ \t]*\/\/\/[ \t]*b3d-params[ \t]*\r?\n([\s\S]*?)\r?\n#[ \t]*\/\/\//m;
+
+/**
+ * Extract a balanced JSON array/object after `PARAMETERS =`.
+ * @param {string} source
+ * @returns {string|null}
+ */
+function manifestText(source) {
+  const match = PARAMETERS.exec(source);
+  if (!match) return null;
+  const start = match.index + match[0].length;
+  const open = source[start];
+  if (open !== '[' && open !== '{') return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '[' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  return null;
+}
 
 function finite(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -17,25 +53,34 @@ function finite(value, fallback) {
  * @returns {Array<{name:string,label:string,type:'int'|'float',min:number,max:number,step:number,default:number,unit?:string}>}
  */
 export function parseParameters(source) {
-  const match = PARAMETERS.exec(String(source || ''));
-  if (!match) return [];
+  const text = String(source || '');
+  const block = PARAMETER_BLOCK.exec(text);
+  const extracted = manifestText(text);
+  if (!block && !extracted) return [];
   let raw;
   try {
-    raw = JSON.parse(match[1].replace(/,\s*([\]}])/g, '$1'));
+    const json = block
+      ? block[1].split(/\r?\n/).map(line => line.replace(/^\s*#?\s?/, '')).join('\n')
+      : extracted;
+    raw = JSON.parse(json.replace(/,\s*([\]}])/g, '$1'));
   } catch {
     return [];
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    if (Array.isArray(raw.parameters)) raw = raw.parameters;
   }
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
   const out = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const name = String(item.name || '').trim();
+    const name = String(item.name || item.id || '').trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) continue;
-    const type = item.type === 'int' ? 'int' : 'float';
+    const kind = String(item.type || 'float').toLowerCase();
+    const type = kind === 'int' || kind === 'integer' ? 'int' : 'float';
     const step = Math.max(type === 'int' ? 1 : 0.0001, finite(item.step, 1));
-    let min = finite(item.min, 0);
-    let max = finite(item.max, min + step);
+    let min = finite(item.min ?? item.minimum, 0);
+    let max = finite(item.max ?? item.maximum, min + step);
     if (max <= min) max = min + step;
     const fallback = type === 'int' ? Math.round(min) : min;
     const initial = Math.min(max, Math.max(min, finite(item.default, fallback)));
@@ -50,6 +95,9 @@ export function parseParameters(source) {
       default: type === 'int' ? Math.round(initial) : initial,
     };
     if (typeof item.unit === 'string' && item.unit) spec.unit = item.unit;
+    if (typeof item.control === 'string' && item.control) spec.control = item.control;
+    if (typeof item.group === 'string' && item.group) spec.group = item.group;
+    if (typeof item.help === 'string' && item.help) spec.help = item.help;
     out.push(spec);
   }
   return out;
@@ -83,7 +131,8 @@ export function normalizeValues(specs, values = {}) {
  */
 export function withParameters(source, values) {
   if (!values || Object.keys(values).length === 0) return source;
-  const block = `# docsify-yacv: interactive parameters\n_B3D_LIVE_PARAMS = ${JSON.stringify(values)}\n# end docsify-yacv parameters\n`;
+  const literal = JSON.stringify(values);
+  const block = `# docsify-yacv: b3d-params/1 values\nB3D_PARAMS = ${literal}\n_B3D_LIVE_PARAMS = B3D_PARAMS\n# end docsify-yacv parameters\n`;
   const lines = String(source || '').split('\n');
   let insert = 0;
   for (let i = 0; i < lines.length; i += 1) {
